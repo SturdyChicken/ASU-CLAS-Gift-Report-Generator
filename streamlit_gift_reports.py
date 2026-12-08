@@ -18,14 +18,19 @@ from openpyxl import Workbook
 from openpyxl.styles import PatternFill
 from openpyxl.utils.exceptions import IllegalCharacterError
 
-
 # Edit these defaults and mappings here, then replace this file in GitHub.
 DEFAULT_DAYS_BACK = 30
 DEFAULT_CC = "Brittany.Martin@asufoundation.org"
-CONTACT_LIST = Path(__file__).with_name("FY27 - Update for Unit -Dept - Center - Contact List.xls")
+CONTACT_LIST = Path(__file__).with_name(
+    "FY27 - Update for Unit -Dept - Center - Contact List.xls"
+)
 OUTLOOK_IMPORT_SCRIPT = Path(__file__).with_name("import_gift_report_drafts.py")
-EXPORT_NAME = re.compile(r"The_College_Review_Report_\(CLAS\)_(\d{4}-\d{2}-\d{2})_\d{4}\.csv")
-EMAIL_ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+EXPORT_NAME = re.compile(
+    r"The_College_Review_Report_\(CLAS\)_(\d{4}-\d{2}-\d{2})_\d{4}\.csv"
+)
+EMAIL_ADDRESS = re.compile(
+    r"[A-Za-z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"
+)
 
 SEPARATE_DESIGNATIONS = {
     "Project Humanities Giving": "PH",
@@ -123,32 +128,46 @@ def read_report_rows(csv_data):
     try:
         source = StringIO(csv_data.decode("utf-8-sig"), newline="")
     except UnicodeDecodeError as error:
-        raise ValueError("Export the Apsona report as a UTF-8 CSV and try again.") from error
+        raise ValueError(
+            "Export the Apsona report as a UTF-8 CSV and try again."
+        ) from error
     rows = csv.reader(source)
     headers = next(rows, [])
     if "Engagement.Engagement Number" in headers:
         headers[headers.index("Engagement.Engagement Number")] = "Engagement Number"
     required_headers = ["Engagement.Type", *ENGAGEMENT_COLUMNS, *TRANSACTION_COLUMNS]
     if any(header not in headers for header in required_headers):
-        raise ValueError("This CSV is missing required columns. Export The College Review Report (CLAS) from Apsona.")
+        raise ValueError(
+            "This CSV is missing required columns. Export The College Review Report (CLAS) from Apsona."
+        )
 
     receipt_type = headers.index("Engagement.Type")
     engagement = tuple(headers.index(name) for name in ENGAGEMENT_COLUMNS)
     # Apsona repeats the transaction columns for split gifts.
-    transaction_columns = [[i for i, header in enumerate(headers) if header == name]
-                           for name in TRANSACTION_COLUMNS]
+    transaction_columns = [
+        [i for i, header in enumerate(headers) if header == name]
+        for name in TRANSACTION_COLUMNS
+    ]
     if len({len(columns) for columns in transaction_columns}) != 1:
-        raise ValueError("The CSV has incomplete transaction columns. Re-export the report from Apsona.")
+        raise ValueError(
+            "The CSV has incomplete transaction columns. Re-export the report from Apsona."
+        )
     transactions = list(zip(*transaction_columns, strict=True))
-    last_column = max(receipt_type, *engagement, *(max(columns) for columns in transactions))
-    account_column = (ENGAGEMENT_COLUMNS + TRANSACTION_COLUMNS).index("Transaction.Designation Account")
+    last_column = max(
+        receipt_type, *engagement, *(max(columns) for columns in transactions)
+    )
+    account_column = (ENGAGEMENT_COLUMNS + TRANSACTION_COLUMNS).index(
+        "Transaction.Designation Account"
+    )
 
     reports = defaultdict(list)
     for row in rows:
         if not any(row):
             continue
         if len(row) <= last_column:
-            raise ValueError(f"The CSV has an incomplete record on line {rows.line_num}. Re-export it from Apsona.")
+            raise ValueError(
+                f"The CSV has an incomplete record on line {rows.line_num}. Re-export it from Apsona."
+            )
         if row[receipt_type].strip() == "Year-End Receipt":
             continue
         for columns in transactions:
@@ -197,21 +216,36 @@ def read_contacts():
         unit_column = headers.index("TCLAS Dept/Center (Sup Org Name begins with)")
         email_column = headers.index("Emails")
     except FileNotFoundError as error:
-        raise ValueError(f"Add {CONTACT_LIST.name} next to the app file in GitHub.") from error
+        raise ValueError(
+            f"Add {CONTACT_LIST.name} next to the app file in GitHub."
+        ) from error
     except (OSError, ValueError, IndexError, xlrd.XLRDError) as error:
-        raise ValueError("The FY27 contact list could not be read. Use the original XLS workbook and headings.") from error
+        raise ValueError(
+            "The FY27 contact list could not be read. Use the original XLS workbook and headings."
+        ) from error
 
     contacts = {}
     for row in range(1, sheet.nrows):
         unit = contact_unit_name(str(sheet.cell_value(row, unit_column)))
         email_cell = str(sheet.cell_value(row, email_column))
-        addresses = [value.strip() for value in re.split(r"[;,\n]+", email_cell) if value.strip()]
-        if not unit or not addresses or any(not EMAIL_ADDRESS.fullmatch(address) for address in addresses):
+        addresses = [
+            value.strip() for value in re.split(r"[;,\n]+", email_cell) if value.strip()
+        ]
+        if (
+            not unit
+            or not addresses
+            or any(not EMAIL_ADDRESS.fullmatch(address) for address in addresses)
+        ):
             continue
         key = contact_unit_key(unit)
         if key in contacts:
-            raise ValueError(f"Multiple contact rows match {unit}. Check the FY27 contact list.")
-        contacts[key] = (unit, tuple({address.casefold(): address for address in addresses}.values()))
+            raise ValueError(
+                f"Multiple contact rows match {unit}. Check the FY27 contact list."
+            )
+        contacts[key] = (
+            unit,
+            tuple({address.casefold(): address for address in addresses}.values()),
+        )
     return contacts
 
 
@@ -242,9 +276,13 @@ def build_report_batch(filename, csv_data, days_back, cc):
     try:
         export_date = date.fromisoformat(export[1])
     except ValueError as error:
-        raise ValueError("The CSV filename contains an invalid export date. Use the original Apsona filename.") from error
+        raise ValueError(
+            "The CSV filename contains an invalid export date. Use the original Apsona filename."
+        ) from error
     if type(days_back) is not int or not 0 <= days_back < export_date.toordinal():
-        raise ValueError("Days back must be a non-negative whole number within the calendar range.")
+        raise ValueError(
+            "Days back must be a non-negative whole number within the calendar range."
+        )
     cc = cc.strip()
     if cc and not EMAIL_ADDRESS.fullmatch(cc):
         raise ValueError("Enter one valid Cc email address or leave Cc blank.")
@@ -271,13 +309,19 @@ def build_report_batch(filename, csv_data, days_back, cc):
     unmatched_workbooks = {}
     used_filenames = set()
     used_subjects = set()
-    for (separate, name), rows in sorted(rows_by_report.items(), key=lambda item: item[0][1].casefold()):
+    for (separate, name), rows in sorted(
+        rows_by_report.items(), key=lambda item: item[0][1].casefold()
+    ):
         abbreviations = SEPARATE_DESIGNATIONS if separate else DEPARTMENT_ABBREVIATIONS
-        initials = "".join(word[0] for word in re.findall(r"[A-Za-z0-9]+", name)).upper()
+        initials = "".join(
+            word[0] for word in re.findall(r"[A-Za-z0-9]+", name)
+        ).upper()
         abbreviation = abbreviations.get(name, initials)
         stem = f"Gift Report_{abbreviation}_{export_date:%m-%d-%y}"
         if stem.casefold() in used_filenames:
-            raise ValueError("Two reports use the same abbreviation. Update the department abbreviations in the app file.")
+            raise ValueError(
+                "Two reports use the same abbreviation. Update the department abbreviations in the app file."
+            )
         used_filenames.add(stem.casefold())
         attachment_name = f"{stem}.xlsx"
         workbooks[attachment_name] = workbook_bytes(rows)
@@ -291,15 +335,23 @@ def build_report_batch(filename, csv_data, days_back, cc):
         unit, addresses = contact
         subject = f"{unit} Gift Report for {date_range}"
         if subject.casefold() in used_subjects:
-            raise ValueError(f"Multiple reports map to {unit}. Check the department-to-contact mappings in the app file.")
+            raise ValueError(
+                f"Multiple reports map to {unit}. Check the department-to-contact mappings in the app file."
+            )
         used_subjects.add(subject.casefold())
         drafts[f"{stem}.eml"] = draft_bytes(
-            subject, addresses, cc, unit_body, {attachment_name: workbooks[attachment_name]}
+            subject,
+            addresses,
+            cc,
+            unit_body,
+            {attachment_name: workbooks[attachment_name]},
         )
 
     if unmatched_workbooks:
         if not cc:
-            raise ValueError("Enter a Cc email address to receive the combined draft for unmatched reports.")
+            raise ValueError(
+                "Enter a Cc email address to receive the combined draft for unmatched reports."
+            )
         drafts[f"Unmatched Gift Reports_{export_date:%m-%d-%y}.eml"] = draft_bytes(
             f"Unmatched Gift Reports for {date_range}",
             (cc,),
@@ -338,11 +390,15 @@ def main():
     with st.form("gift_report_inputs"):
         upload = st.file_uploader("Upload the Apsona CSV", type=["csv"])
         days_back = st.number_input(
-            "Days back (DAYS_BACK)", min_value=0, value=DEFAULT_DAYS_BACK, step=1,
+            "Days back (DAYS_BACK)",
+            min_value=0,
+            value=DEFAULT_DAYS_BACK,
+            step=1,
             help="Match the number of days in the Apsona filter. The range ends on the date in the CSV filename.",
         )
         cc = st.text_input(
-            "Cc email address", value=DEFAULT_CC,
+            "Cc email address",
+            value=DEFAULT_CC,
             help="This address is copied on unit drafts and receives the combined draft for unmatched reports.",
         )
         st.caption("Recipients come from the FY27 contact list included with the app.")
@@ -359,7 +415,9 @@ def main():
                         upload.name, upload.getvalue(), days_back, cc
                     )
             except (csv.Error, IllegalCharacterError):
-                st.error("A CSV value could not be read. Re-export the report from Apsona and try again.")
+                st.error(
+                    "A CSV value could not be read. Re-export the report from Apsona and try again."
+                )
             except ValueError as error:
                 st.error(str(error))
 
@@ -371,7 +429,9 @@ def main():
         return
 
     st.header("Download and review")
-    st.success(f"{len(batch.workbooks)} Excel reports and {len(batch.drafts)} email drafts are ready.")
+    st.success(
+        f"{len(batch.workbooks)} Excel reports and {len(batch.drafts)} email drafts are ready."
+    )
     st.caption(f"Reporting window {batch.date_range} · Cc {batch.cc or 'None'}")
     if batch.unmatched_units:
         st.info(
@@ -381,25 +441,26 @@ def main():
         st.markdown("\n".join(f"- {unit}" for unit in batch.unmatched_units))
 
     st.download_button(
-        "Download Excel reports (.zip)", data=zip_files(batch.workbooks),
-        file_name=f"CLAS_Gift_Reports_{batch.export_date}.zip", mime="application/zip", on_click="ignore",
+        "Download Excel reports (.zip)",
+        data=zip_files(batch.workbooks),
+        file_name=f"CLAS_Gift_Reports_{batch.export_date}.zip",
+        mime="application/zip",
+        on_click="ignore",
     )
     if batch.drafts:
         draft_zip = f"CLAS_Outlook_Drafts_{batch.export_date}.zip"
         st.download_button(
-            "Download Outlook drafts (.zip)", data=zip_files(batch.drafts),
-            file_name=draft_zip, mime="application/zip", on_click="ignore",
+            "Download Outlook drafts (.zip)",
+            data=zip_files(batch.drafts),
+            file_name=draft_zip,
+            mime="application/zip",
+            on_click="ignore",
         )
         with st.expander("Import drafts in new Outlook for Windows", expanded=True):
             st.markdown(
-                "1. Extract the draft ZIP anywhere on your PC. Put one **.eml** file in a separate test folder.\n"
-                "2. In new Outlook, go to **Settings → Files → Import → Start import**. "
-                "Select the test folder, then choose your work account and **Drafts** if it’s offered. Select **Import**.\n"
-                "3. Open the message from **Drafts**. Confirm that the **To** field is editable, "
-                "the expected workbook is attached, and the **Send** button is available.\n"
-                "4. If the test works, import a folder containing only the remaining **.eml** files. "
-                "If **Drafts** is unavailable or the message opens read-only, use the individual steps below.\n\n"
-                "[Microsoft’s bulk import guide](https://support.microsoft.com/en-gb/outlook/bulk-import-eml-files-in-new-outlook)"
+                "1. Extract the draft ZIP anywhere on your PC, and open the extracted folder.\n"
+                "2. Right click the first file and click open with -> outlook classic. \n"
+                "3. Review the email and send. Repeat this process for each email."
             )
         with st.expander("Open and save drafts individually"):
             st.markdown(
@@ -411,15 +472,23 @@ def main():
         if OUTLOOK_IMPORT_SCRIPT.is_file():
             with st.expander("Optional Windows import script"):
                 st.download_button(
-                    "Download Outlook import script", data=OUTLOOK_IMPORT_SCRIPT.read_bytes(),
-                    file_name=OUTLOOK_IMPORT_SCRIPT.name, mime="text/x-python", on_click="ignore",
+                    "Download Outlook import script",
+                    data=OUTLOOK_IMPORT_SCRIPT.read_bytes(),
+                    file_name=OUTLOOK_IMPORT_SCRIPT.name,
+                    mime="text/x-python",
+                    on_click="ignore",
                 )
                 st.write(
                     "Put the script and ZIP in the same folder on your Windows PC. Open classic Outlook "
                     "with your work mailbox, then open a terminal in that folder and run this command."
                 )
-                st.code(f'python {OUTLOOK_IMPORT_SCRIPT.name} "{draft_zip}"', language="powershell")
-                st.caption("If needed, install pywin32 first with python -m pip install pywin32.")
+                st.code(
+                    f'python {OUTLOOK_IMPORT_SCRIPT.name} "{draft_zip}"',
+                    language="powershell",
+                )
+                st.caption(
+                    "If needed, install pywin32 first with python -m pip install pywin32."
+                )
                 st.write("Open Outlook Drafts to review and send the saved messages.")
 
 
