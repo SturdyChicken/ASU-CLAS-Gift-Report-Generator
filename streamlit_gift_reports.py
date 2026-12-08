@@ -4,14 +4,13 @@ import csv
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from email.message import EmailMessage
 from email.policy import SMTP
 from html import unescape
 from io import BytesIO, StringIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
-from zoneinfo import ZoneInfo
 
 import streamlit as st
 import xlrd
@@ -23,8 +22,8 @@ from openpyxl.utils.exceptions import IllegalCharacterError
 # Edit these defaults and mappings here, then replace this file in GitHub.
 DEFAULT_DAYS_BACK = 30
 DEFAULT_CC = "Brittany.Martin@asufoundation.org"
-REPORT_TIME_ZONE = ZoneInfo("America/Phoenix")
 CONTACT_LIST = Path(__file__).with_name("FY27 - Update for Unit -Dept - Center - Contact List.xls")
+OUTLOOK_IMPORT_SCRIPT = Path(__file__).with_name("import_gift_report_drafts.py")
 EXPORT_NAME = re.compile(r"The_College_Review_Report_\(CLAS\)_(\d{4}-\d{2}-\d{2})_\d{4}\.csv")
 EMAIL_ADDRESS = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
@@ -107,7 +106,6 @@ TRANSACTION_COLUMNS = [
 @dataclass(frozen=True)
 class ReportBatch:
     export_date: date
-    end_date: date
     date_range: str
     cc: str
     workbooks: dict[str, bytes]
@@ -217,30 +215,25 @@ def read_contacts():
     return contacts
 
 
-def draft_bytes(subject, addresses, cc, date_range, attachment_name, attachment_data):
+def draft_bytes(subject, addresses, cc, body, attachments):
     message = EmailMessage(policy=SMTP)
     message["X-Unsent"] = "1"
     message["To"] = ", ".join(addresses)
     if cc:
         message["Cc"] = cc
     message["Subject"] = subject
-    message.set_content(
-        "Attached is your unit’s report for gifts and pledges recorded in Salesforce "
-        f"during the {date_range} reporting window. The gift or pledge dates shown may be earlier.\n\n"
-        "If you have any questions please feel free to let me know! This is a new "
-        "system for getting these reports so I want to make sure you have the "
-        "information you need in these reports moving forward."
-    )
-    message.add_attachment(
-        attachment_data,
-        maintype="application",
-        subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        filename=attachment_name,
-    )
+    message.set_content(body)
+    for name, data in attachments.items():
+        message.add_attachment(
+            data,
+            maintype="application",
+            subtype="vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            filename=name,
+        )
     return message.as_bytes()
 
 
-def build_report_batch(filename, csv_data, days_back, cc, *, today):
+def build_report_batch(filename, csv_data, days_back, cc):
     export = EXPORT_NAME.fullmatch(filename)
     if not export:
         raise ValueError(
@@ -250,21 +243,32 @@ def build_report_batch(filename, csv_data, days_back, cc, *, today):
         export_date = date.fromisoformat(export[1])
     except ValueError as error:
         raise ValueError("The CSV filename contains an invalid export date. Use the original Apsona filename.") from error
-    if type(days_back) is not int or not 0 <= days_back < today.toordinal():
+    if type(days_back) is not int or not 0 <= days_back < export_date.toordinal():
         raise ValueError("Days back must be a non-negative whole number within the calendar range.")
     cc = cc.strip()
     if cc and not EMAIL_ADDRESS.fullmatch(cc):
         raise ValueError("Enter one valid Cc email address or leave Cc blank.")
 
-    start = today - timedelta(days=days_back)
-    date_range = f"{start:%B} {start.day}, {start.year} to {today:%B} {today.day}, {today.year}"
+    start = export_date - timedelta(days=days_back)
+    date_range = (
+        f"{start:%B} {start.day}, {start.year} to "
+        f"{export_date:%B} {export_date.day}, {export_date.year}"
+    )
+    unit_body = (
+        "Attached is your unit’s report for gifts and pledges recorded in Salesforce "
+        f"during the {date_range} reporting window. The gift or pledge dates shown may be earlier.\n\n"
+        "If you have any questions please feel free to let me know! This is a new "
+        "system for getting these reports so I want to make sure you have the "
+        "information you need in these reports moving forward."
+    )
     rows_by_report = read_report_rows(csv_data)
     if not rows_by_report:
-        return ReportBatch(export_date, today, date_range, cc, {}, {}, [])
+        return ReportBatch(export_date, date_range, cc, {}, {}, [])
     contacts = read_contacts()
     workbooks = {}
     drafts = {}
     unmatched_units = []
+    unmatched_workbooks = {}
     used_filenames = set()
     used_subjects = set()
     for (separate, name), rows in sorted(rows_by_report.items(), key=lambda item: item[0][1].casefold()):
@@ -282,6 +286,7 @@ def build_report_batch(filename, csv_data, days_back, cc, *, today):
         contact = contacts.get(contact_unit_key(contact_name))
         if contact is None:
             unmatched_units.append(name)
+            unmatched_workbooks[attachment_name] = workbooks[attachment_name]
             continue
         unit, addresses = contact
         subject = f"{unit} Gift Report for {date_range}"
@@ -289,10 +294,22 @@ def build_report_batch(filename, csv_data, days_back, cc, *, today):
             raise ValueError(f"Multiple reports map to {unit}. Check the department-to-contact mappings in the app file.")
         used_subjects.add(subject.casefold())
         drafts[f"{stem}.eml"] = draft_bytes(
-            subject, addresses, cc, date_range, attachment_name, workbooks[attachment_name]
+            subject, addresses, cc, unit_body, {attachment_name: workbooks[attachment_name]}
         )
 
-    return ReportBatch(export_date, today, date_range, cc, workbooks, drafts, unmatched_units)
+    if unmatched_workbooks:
+        if not cc:
+            raise ValueError("Enter a Cc email address to receive the combined draft for unmatched reports.")
+        drafts[f"Unmatched Gift Reports_{export_date:%m-%d-%y}.eml"] = draft_bytes(
+            f"Unmatched Gift Reports for {date_range}",
+            (cc,),
+            "",
+            "The attached gift reports had no matching email addresses in the FY27 contact list. "
+            "Please let me know if any of these reports should go to a specific person or team.",
+            unmatched_workbooks,
+        )
+
+    return ReportBatch(export_date, date_range, cc, workbooks, drafts, unmatched_units)
 
 
 def zip_files(files):
@@ -322,9 +339,12 @@ def main():
         upload = st.file_uploader("Upload the Apsona CSV", type=["csv"])
         days_back = st.number_input(
             "Days back (DAYS_BACK)", min_value=0, value=DEFAULT_DAYS_BACK, step=1,
-            help="Match the number of days in the Apsona filter. The draft date range ends today in Phoenix.",
+            help="Match the number of days in the Apsona filter. The range ends on the date in the CSV filename.",
         )
-        cc = st.text_input("Cc email address", value=DEFAULT_CC, help="Leave blank to omit Cc.")
+        cc = st.text_input(
+            "Cc email address", value=DEFAULT_CC,
+            help="This address is copied on unit drafts and receives the combined draft for unmatched reports.",
+        )
         st.caption("Recipients come from the FY27 contact list included with the app.")
         submitted = st.form_submit_button("Generate reports and drafts", type="primary")
 
@@ -336,7 +356,7 @@ def main():
             try:
                 with st.spinner("Generating the Excel reports and email drafts…"):
                     st.session_state["gift_report_batch"] = build_report_batch(
-                        upload.name, upload.getvalue(), days_back, cc, today=datetime.now(REPORT_TIME_ZONE).date()
+                        upload.name, upload.getvalue(), days_back, cc
                     )
             except (csv.Error, IllegalCharacterError):
                 st.error("A CSV value could not be read. Re-export the report from Apsona and try again.")
@@ -353,15 +373,10 @@ def main():
     st.header("Download and review")
     st.success(f"{len(batch.workbooks)} Excel reports and {len(batch.drafts)} email drafts are ready.")
     st.caption(f"Reporting window {batch.date_range} · Cc {batch.cc or 'None'}")
-    if batch.export_date != batch.end_date:
-        st.warning(
-            f"The CSV was exported on {batch.export_date:%B %d, %Y}. "
-            "Confirm that the reporting window above matches the Apsona run before sending."
-        )
     if batch.unmatched_units:
-        st.warning(
-            "These reports have no matching email addresses in the FY27 contact list. "
-            "Their workbooks are included in the Excel download."
+        st.info(
+            f"The {len(batch.unmatched_units)} reports without matching contacts are attached "
+            f"to one draft addressed to {batch.cc}."
         )
         st.markdown("\n".join(f"- {unit}" for unit in batch.unmatched_units))
 
@@ -370,16 +385,42 @@ def main():
         file_name=f"CLAS_Gift_Reports_{batch.export_date}.zip", mime="application/zip", on_click="ignore",
     )
     if batch.drafts:
+        draft_zip = f"CLAS_Outlook_Drafts_{batch.export_date}.zip"
         st.download_button(
             "Download Outlook drafts (.zip)", data=zip_files(batch.drafts),
-            file_name=f"CLAS_Outlook_Drafts_{batch.export_date}.zip", mime="application/zip", on_click="ignore",
+            file_name=draft_zip, mime="application/zip", on_click="ignore",
         )
-        st.markdown(
-            "Extract the draft ZIP. In File Explorer, right-click each **.eml** file and choose "
-            "**Open with → Outlook (classic)**. "
-            "Review the recipients and attached workbook, then select **Send**. "
-            "To save an opened message in Outlook Drafts, press **Ctrl+S**."
-        )
+        with st.expander("Import drafts in new Outlook for Windows", expanded=True):
+            st.markdown(
+                "1. Extract the draft ZIP anywhere on your PC. Put one **.eml** file in a separate test folder.\n"
+                "2. In new Outlook, go to **Settings → Files → Import → Start import**. "
+                "Select the test folder, then choose your work account and **Drafts** if it’s offered. Select **Import**.\n"
+                "3. Open the message from **Drafts**. Confirm that the **To** field is editable, "
+                "the expected workbook is attached, and the **Send** button is available.\n"
+                "4. If the test works, import a folder containing only the remaining **.eml** files. "
+                "If **Drafts** is unavailable or the message opens read-only, use the individual steps below.\n\n"
+                "[Microsoft’s bulk import guide](https://support.microsoft.com/en-gb/outlook/bulk-import-eml-files-in-new-outlook)"
+            )
+        with st.expander("Open and save drafts individually"):
+            st.markdown(
+                "- **New Outlook for Windows.** Drag an **.eml** file from File Explorer onto Outlook’s reading pane. "
+                "If it opens in compose mode, choose **Options → Save draft**.\n"
+                "- **Classic Outlook for Windows.** Right-click an **.eml** file in File Explorer and choose "
+                "**Open with → Outlook (classic)**. When the message opens in compose mode, press **Ctrl+S**."
+            )
+        if OUTLOOK_IMPORT_SCRIPT.is_file():
+            with st.expander("Optional Windows import script"):
+                st.download_button(
+                    "Download Outlook import script", data=OUTLOOK_IMPORT_SCRIPT.read_bytes(),
+                    file_name=OUTLOOK_IMPORT_SCRIPT.name, mime="text/x-python", on_click="ignore",
+                )
+                st.write(
+                    "Put the script and ZIP in the same folder on your Windows PC. Open classic Outlook "
+                    "with your work mailbox, then open a terminal in that folder and run this command."
+                )
+                st.code(f'python {OUTLOOK_IMPORT_SCRIPT.name} "{draft_zip}"', language="powershell")
+                st.caption("If needed, install pywin32 first with python -m pip install pywin32.")
+                st.write("Open Outlook Drafts to review and send the saved messages.")
 
 
 if __name__ == "__main__":
