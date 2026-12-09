@@ -78,6 +78,7 @@ CONTACT_UNIT_NAMES = {
     "Center Biology & Society": "School of Life Sciences - Center for Biology and Society",
     "Center for American Institute": "Center for American Institutions",
     "Center for Evolution, Medicine & Public Health": "School of Life Sciences - Center for Evolution and Medicine",
+    "Center for Meteorite Studies": "Buseck Center for Meteorite Studies",
     "Melikian Center": "The Melikian Center",
     "Naval Science": "Department of Naval Science",
     "Physics": "Department of Physics",
