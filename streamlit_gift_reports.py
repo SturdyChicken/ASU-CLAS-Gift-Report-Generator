@@ -384,7 +384,13 @@ def main():
         "2. Go to **Reporting Tools → Multi-step reports → Global Folders → The College (CLAS)**.\n"
         "3. Open **The College Review Report (CLAS)**. Set **Engagement Created Date** "
         "to **N days ago through Today**, using the same number in the form below, and run the report.\n"
-        "4. Choose **Export → CSV** and keep the original filename."
+        "4. Choose **Export → CSV** and keep the original filename. Save this file to desktop → Blake. \n"
+        "5. Click the 'Browse Files' button below and find the CSV you just saved in desktop → Blake, and click it. \n"
+        "6. Click 'Generate reports and drafts'. \n"
+        "7. Click 'Download Outlook drafts'. Save this file to desktop → Blake \n"
+        "8. Navigate in file explorer to desktop → Blake, find the zip folder you just downloaded, right click it → select 'extract all' → 'extract' (no need to change the path or other settings). \n"
+        "9. The folder should then open automatically with your email files. Feel free to rename this folder they are saved in to the current date. \n"
+        "10. For each email draft (.eml files), right click → open with → outlook (classic). Review and click send, then repeat for all emails in the folder. \n"
     )
 
     st.header("Generate reports")
@@ -457,19 +463,6 @@ def main():
             mime="application/zip",
             on_click="ignore",
         )
-        with st.expander("Import drafts in new Outlook for Windows", expanded=True):
-            st.markdown(
-                "1. Extract the draft ZIP anywhere on your PC, and open the extracted folder.\n"
-                "2. Right click the first file and click open with -> outlook classic. \n"
-                "3. Review the email and send. Repeat this process for each email."
-            )
-        with st.expander("Open and save drafts individually"):
-            st.markdown(
-                "- **New Outlook for Windows.** Drag an **.eml** file from File Explorer onto Outlook’s reading pane. "
-                "If it opens in compose mode, choose **Options → Save draft**.\n"
-                "- **Classic Outlook for Windows.** Right-click an **.eml** file in File Explorer and choose "
-                "**Open with → Outlook (classic)**. When the message opens in compose mode, press **Ctrl+S**."
-            )
         if OUTLOOK_IMPORT_SCRIPT.is_file():
             with st.expander("Optional Windows import script"):
                 st.download_button(
